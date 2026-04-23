@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Catch the Stars</title>
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      font-family: Arial;
+      text-align: center;
+      color: white;
+    }
+
+    canvas {
+      display: block;
+      margin: 20px auto;
+      border: 2px solid white;
+      background: #050816;
+    }
+
+    button {
+      padding: 10px 15px;
+      margin: 5px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+
+<h2>Catch the Stars</h2>
+
+<canvas id="game" width="400" height="500"></canvas>
+
+<div>
+  <button onclick="goToMenu()">Play</button>
+  <button onclick="restartGame()">Restart</button>
+</div>
+
+<div>
+  <button onclick="selectLevel(1)">Easy</button>
+  <button onclick="selectLevel(2)">Medium</button>
+  <button onclick="selectLevel(3)">Hard</button>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// STATE
+let state = "menu";
+
+// LEVEL
+let selectedLevel = 1;
+let difficulty = 1;
+let obstacleRate = 2000;
+
+// PLAYER
+let basket = { x: 170, y: 450, w: 60, h: 20, speed: 8 };
+
+// GAME DATA
+let stars = [];
+let obstacles = [];
+let bgStars = [];
+let score = 0;
+
+let keys = {};
+
+// AUDIO SYSTEM (FINAL FIX)
+let audioCtx;
+let bgOsc = null;
+let bgGain = null;
+
+// 🔊 HARD AUDIO UNLOCK (actually works)
+function unlockAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+
+  audioCtx.resume();
+
+  // force permission with silent tick
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  gain.gain.value = 0.0001;
+  osc.frequency.value = 200;
+
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.05);
+}
+
+// unlock on ANY first click
+document.addEventListener("click", unlockAudio, { once: true });
+
+// 🎵 BACKGROUND HUM
+function startMusic() {
+  if (!audioCtx || bgOsc) return;
+
+  bgOsc = audioCtx.createOscillator();
+  bgGain = audioCtx.createGain();
+
+  bgOsc.connect(bgGain);
+  bgGain.connect(audioCtx.destination);
+
+  bgOsc.type = "sine";
+  bgOsc.frequency.value = 110;
+
+  bgGain.gain.value = 0.03;
+
+  bgOsc.start();
+}
+
+function stopMusic() {
+  if (bgOsc) {
+    bgOsc.stop();
+    bgOsc = null;
+    bgGain = null;
+  }
+}
+
+// 💀 GAME OVER SOUND
+function gameOverSound() {
+  if (!audioCtx) return;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.type = "sawtooth";
+
+  osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(70, audioCtx.currentTime + 1.5);
+
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.5);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime + 1.5);
+}
+
+// INPUT
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+// NAVIGATION
+function goToMenu() {
+  state = "menu";
+  stopMusic();
+}
+
+function restartGame() {
+  resetGame();
+  state = "menu";
+  stopMusic();
+}
+
+// LEVELS
+function selectLevel(lvl) {
+  selectedLevel = lvl;
+
+  if (lvl === 1) { difficulty = 1; obstacleRate = 2000; }
+  if (lvl === 2) { difficulty = 1.8; obstacleRate = 1200; }
+  if (lvl === 3) { difficulty = 2.6; obstacleRate = 800; }
+
+  startGame();
+}
+
+// RESET
+function resetGame() {
+  stars = [];
+  obstacles = [];
+  score = 0;
+  basket.x = 170;
+}
+
+// START GAME
+function startGame() {
+  unlockAudio();
+  resetGame();
+  state = "playing";
+  startMusic();
+}
+
+// OBJECTS
+function spawnStar() {
+  stars.push({
+    x: Math.random() * 370,
+    y: 0,
+    r: 8,
+    speed: 2 + Math.random() * difficulty
+  });
+}
+
+function spawnObstacle() {
+  obstacles.push({
+    x: Math.random() * 370,
+    y: 0,
+    r: 10,
+    speed: 3 + Math.random() * difficulty
+  });
+}
+
+// BACKGROUND
+function initBg() {
+  for (let i = 0; i < 80; i++) {
+    bgStars.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      speed: 0.2 + Math.random() * 0.5
+    });
+  }
+}
+
+// UPDATE
+function update() {
+  if (state !== "playing") return;
+
+  if (keys["ArrowLeft"]) basket.x -= basket.speed;
+  if (keys["ArrowRight"]) basket.x += basket.speed;
+
+  if (basket.x < 0) basket.x = 0;
+  if (basket.x + basket.w > canvas.width)
+    basket.x = canvas.width - basket.w;
+
+  for (let s of bgStars) {
+    s.y += s.speed;
+    if (s.y > canvas.height) {
+      s.y = 0;
+      s.x = Math.random() * canvas.width;
+    }
+  }
+
+  for (let i = stars.length - 1; i >= 0; i--) {
+    let s = stars[i];
+    s.y += s.speed;
+
+    if (
+      s.y + s.r >= basket.y &&
+      s.x >= basket.x &&
+      s.x <= basket.x + basket.w
+    ) {
+      score++;
+      stars.splice(i, 1);
+      continue;
+    }
+
+    if (s.y > canvas.height + 10) stars.splice(i, 1);
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    let o = obstacles[i];
+    o.y += o.speed;
+
+    if (
+      o.y + o.r >= basket.y &&
+      o.x >= basket.x &&
+      o.x <= basket.x + basket.w
+    ) {
+      if (state !== "gameover") {
+        state = "gameover";
+        stopMusic();
+        gameOverSound();
+      }
+    }
+
+    if (o.y > canvas.height + 20) obstacles.splice(i, 1);
+  }
+}
+
+// DRAW
+function draw() {
+  ctx.fillStyle = "#050816";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = "white";
+  for (let s of bgStars) {
+    ctx.fillRect(s.x, s.y, 2, 2);
+  }
+
+  if (state === "menu") {
+    ctx.fillStyle = "white";
+    ctx.font = "18px Arial";
+    ctx.fillText("Press Play then choose level", 70, 250);
+    return;
+  }
+
+  ctx.fillStyle = "cyan";
+  ctx.fillRect(basket.x, basket.y, basket.w, basket.h);
+
+  ctx.fillStyle = "yellow";
+  for (let s of stars) {
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = "red";
+  for (let o of obstacles) {
+    ctx.beginPath();
+    ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = "white";
+  ctx.font = "14px Arial";
+  ctx.fillText("Score: " + score, 10, 20);
+
+  let level =
+    selectedLevel === 1 ? "Easy" :
+    selectedLevel === 2 ? "Medium" : "Hard";
+
+  ctx.fillText("Level: " + level, 10, 40);
+
+  if (state === "gameover") {
+    ctx.font = "22px Arial";
+    ctx.fillText("GAME OVER", 120, 220);
+    ctx.font = "16px Arial";
+    ctx.fillText("Score: " + score, 150, 260);
+  }
+}
+
+// LOOP
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// SPAWN
+setInterval(() => {
+  if (state === "playing") spawnStar();
+}, 800);
+
+setInterval(() => {
+  if (state === "playing") spawnObstacle();
+}, obstacleRate);
+
+// INIT
+initBg();
+loop();
+</script>
+
+</body>
+</html>
